@@ -1,0 +1,108 @@
+# Deploys the web app to AWS on every push to master: build, upload to the
+# app's S3 bucket, invalidate CloudFront, then check the live site.
+#
+# The bucket, the distribution, the response headers (the CSP among them) and
+# the role this job assumes all live in the frontsail-apps repo
+# (infra/catchall/qr.tf; docs/hosting.md there explains the platform).
+#
+# One-time setup: copy `terraform output qr` from that stack into this repo's
+# variables — AWS_DEPLOY_ROLE_ARN, AWS_BUCKET, AWS_DISTRIBUTION_ID. Until they
+# exist this workflow skips itself. No secret is involved: the job trades a
+# GitHub OIDC token for short-lived credentials, and the role trusts this
+# repo's master branch only.
+name: Deploy
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+# Deploys queue; a running deploy is never interrupted.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  id-token: write # OIDC
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy web
+    if: vars.AWS_DEPLOY_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    env:
+      SITE_URL: https://qr-code-gen.frontsail.app
+      BUCKET: ${{ vars.AWS_BUCKET }}
+      DISTRIBUTION: ${{ vars.AWS_DISTRIBUTION_ID }}
+
+    steps:
+      # Full history: the sitemap's <lastmod> is the page's last commit date
+      # (apps/web/scripts/lastmod.mjs). A shallow clone would ship it empty.
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup Vite+
+        uses: voidzero-dev/setup-vp@v1
+        with:
+          node-version: "22"
+          cache: true
+
+      - name: Install just
+        uses: extractions/setup-just@v4
+
+      - name: Build
+        run: just build
+
+      - name: Assume the deploy role
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ca-central-1
+
+      # Two passes, because the two kinds of file want opposite caching:
+      #   assets/  content-hashed names, so a year and `immutable`
+      #   the rest index.html, robots.txt, icons: `no-cache`, i.e. the browser
+      #            may keep a copy but revalidates it on every visit. Without
+      #            it a browser can hold an old index.html that points at
+      #            assets the next deploy deleted.
+      # The second pass excludes assets/, so its --delete leaves the first
+      # pass's files alone.
+      - name: Sync artifact
+        run: |
+          aws s3 sync apps/web/dist/assets "s3://$BUCKET/assets" --delete \
+            --cache-control "public, max-age=31536000, immutable"
+          aws s3 sync apps/web/dist "s3://$BUCKET" --delete \
+            --exclude "assets/*" \
+            --cache-control "no-cache"
+
+      # Wait for the invalidation: the smoke test below must see this
+      # deploy, not the edge's copy of the last one.
+      - name: Invalidate CDN
+        run: |
+          ID=$(aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION" \
+            --paths '/*' --query 'Invalidation.Id' --output text)
+          aws cloudfront wait invalidation-completed --distribution-id "$DISTRIBUTION" --id "$ID"
+
+      # Against the real host, on purpose: the headers and the path handling
+      # are the CDN's doing, so only the live site can show they are right.
+      - name: Smoke test
+        run: |
+          curl -sf "$SITE_URL/" | grep -q "QR Code Generator"
+          curl -sf "$SITE_URL/robots.txt" | grep -q "Sitemap:"
+          curl -sf "$SITE_URL/sitemap.xml" | grep -q "<urlset"
+          HEADERS=$(curl -sfI "$SITE_URL/")
+          echo "$HEADERS" | grep -qi "^content-security-policy:.*script-src 'self'"
+          echo "$HEADERS" | grep -qi "^x-frame-options: DENY"
+          echo "$HEADERS" | grep -qi "^x-content-type-options: nosniff"
+          # Production must stay indexable.
+          if echo "$HEADERS" | grep -qi "^x-robots-tag:.*noindex"; then
+            echo "The live site ships X-Robots-Tag: noindex"; exit 1
+          fi
+          ASSET=$(curl -sf "$SITE_URL/" | grep -o 'assets/[^"]*\.js' | head -1)
+          curl -sfI "$SITE_URL/$ASSET" | grep -qi "^cache-control:.*immutable"
+          STATUS=$(curl -s -o /dev/null -w '%{http_code}' "$SITE_URL/no-such-page/")
+          test "$STATUS" = "404"
+          echo "Smoke passed."

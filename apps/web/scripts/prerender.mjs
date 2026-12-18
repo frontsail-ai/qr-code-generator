@@ -1,7 +1,7 @@
 /* Injects the server-rendered app into dist/index.html so crawlers that do
    not execute JavaScript still read the page (#78). Runs after `vp build`
    and the --ssr build of src/entry-server.tsx; browser-free on purpose, so
-   the same chain works on CI and in Vercel's build image.
+   the same chain works on CI and in the deploy workflow.
 
    Every check here fails the build loudly. A prerender that silently skips
    injection ships the old empty shell — plausible output, this project's
