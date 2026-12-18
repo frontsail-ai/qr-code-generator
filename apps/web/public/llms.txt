@@ -28,7 +28,7 @@ A design encodes into the URL fragment (`#s=…`), so a share link rebuilds the 
 
 ## FrontSail
 
-This generator is one of the free apps from FrontSail Labs Inc., the Waterloo, Ontario company behind the FrontSail AI assistant.
+This generator is one of the free apps from FrontSail Labs Inc., the Kitchener, Ontario company behind the FrontSail AI assistant.
 
 - [FrontSail Apps](https://frontsail.app/) — the directory of free browser apps from FrontSail Labs Inc.; each app lives on its own subdomain of frontsail.app.
 - [FrontSail AI](https://frontsail.ai/) — the FrontSail AI assistant, a virtual operations assistant for service businesses: answers phone, web chat, Telegram and WhatsApp, captures structured intake, and keeps every job moving from first call to paid invoice.
