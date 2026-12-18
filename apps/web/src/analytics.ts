@@ -10,9 +10,10 @@
  * modelling has no value for a site that runs no ads.
  *
  * Loaded from a bundled module rather than the inline <script> Google hands
- * you, because `vercel.json` sets `script-src 'self'` and an inline block would
- * need `'unsafe-inline'` to run — weakening the policy for the whole app to add
- * a metrics tag.
+ * you, because the site's Content-Security-Policy sets `script-src 'self'` and
+ * an inline block would need `'unsafe-inline'` to run — weakening the policy
+ * for the whole app to add a metrics tag. (The policy is set at the CDN; see
+ * "Deploys" in AGENTS.md for where.)
  */
 
 import { readItem, writeItem } from "./utils/safeStorage";
@@ -20,9 +21,10 @@ import { readItem, writeItem } from "./utils/safeStorage";
 /** The GA4 property for qr-code-gen.frontsail.app. */
 const MEASUREMENT_ID = "G-EG7WEH32WN";
 
-/* Vercel builds previews in production mode too, so `import.meta.env.PROD`
-   alone would report every PR deployment under the same property as the live
-   site. Matching the canonical host in index.html is what separates them. */
+/* A production build can be served from anywhere — `vp preview`, a staging
+   host — so `import.meta.env.PROD` alone would report those visits under the
+   same property as the live site. Matching the canonical host in index.html
+   is what separates them. */
 const ANALYTICS_HOST = "qr-code-gen.frontsail.app";
 
 export const CONSENT_STORAGE_KEY = "qr-analytics-consent";

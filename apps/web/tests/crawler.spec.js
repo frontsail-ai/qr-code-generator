@@ -3,7 +3,7 @@ import { pageLastModified } from "../scripts/lastmod.mjs";
 
 /* What a crawler that does not execute JavaScript sees (#78). This project
    runs with javaScriptEnabled: false against the built output — the same
-   artifact Vercel deploys — so a regression that empties dist/index.html
+   artifact the deploy workflow ships — so a regression that empties dist/index.html
    turns CI red instead of quietly deindexing the site.
 
    Every guard against "the app broke silently" lives in the chromium
